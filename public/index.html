@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b1220">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Wintek Relay">
 <title>Wintek Smart Control</title>
 <style>
   :root {
@@ -59,6 +66,9 @@
     -webkit-font-smoothing: antialiased;
   }
   button { font: inherit; }
+  /* No double-tap zoom or tap delay on controls (a quick second tap
+     must not be eaten as a zoom gesture), and no grey tap flash. */
+  button, a { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 
   /* ---------- top bar ---------- */
   header {
@@ -66,9 +76,11 @@
     backdrop-filter: blur(12px);
     background: color-mix(in srgb, var(--bg) 80%, transparent);
     border-bottom: 1px solid var(--border);
+    padding-top: env(safe-area-inset-top);   /* below the notch / status bar */
   }
   .bar {
-    max-width: 1040px; margin: 0 auto; padding: 12px 16px;
+    max-width: 1040px; margin: 0 auto;
+    padding: 12px max(16px, env(safe-area-inset-right)) 12px max(16px, env(safe-area-inset-left));
     display: flex; align-items: center; gap: 12px;
   }
   .logo {
@@ -102,7 +114,8 @@
 
   /* ---------- layout ---------- */
   main {
-    max-width: 1040px; margin: 0 auto; padding: 20px 16px 40px;
+    max-width: 1040px; margin: 0 auto;
+    padding: 20px max(16px, env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
     display: grid; gap: 16px;
     grid-template-columns: 1fr;
   }
@@ -126,7 +139,8 @@
 
   /* ---------- power control ---------- */
   .control { text-align: center; padding: 28px 20px 24px; }
-  .power-wrap { position: relative; width: min(220px, 62vw); aspect-ratio: 1; margin: 18px auto 20px; }
+  /* Sized by height too, so the On/Off buttons stay on screen in landscape */
+  .power-wrap { position: relative; width: min(220px, 62vw, 38vh); aspect-ratio: 1; margin: 18px auto 20px; }
   .power {
     position: absolute; inset: 0; border-radius: 50%;
     border: 0; cursor: pointer;
@@ -223,6 +237,23 @@
   }
   .toast.show { transform: translate(-50%, 0); opacity: 1; visibility: visible; }
   .toast.error { background: #b91c1c; }
+
+  /* Phone held sideways: tighten vertical spacing */
+  /* Phone held sideways: button on the left, state and On/Off on the right */
+  @media (max-height: 500px) and (orientation: landscape) {
+    .control {
+      display: grid; column-gap: 28px; align-items: center; text-align: left;
+      grid-template-columns: auto 1fr;
+      grid-template-areas: "head head" "pw state" "pw sub" "pw seg";
+      padding: 16px 24px 20px;
+    }
+    .control .card-head { grid-area: head; }
+    .power-wrap { grid-area: pw; width: min(170px, 42vh); margin: 12px 0 0; }
+    .state { grid-area: state; font-size: 1.8rem; align-self: end; }
+    .state-sub { grid-area: sub; margin: 4px 0 12px; }
+    .seg { grid-area: seg; margin: 0; align-self: start; }
+    .hint { display: none; }
+  }
 
   @media (max-width: 520px) {
     .hide-sm { display: none !important; }
@@ -353,21 +384,36 @@
     control.className = "card control " + (on ? "on" : "off");
     stateEl.textContent = on ? "ON" : "OFF";
     stateSub.textContent = on ? "Relay is energised" : "Relay is switched off";
+    hint.textContent = on ? "Tap the big button to switch it off." : "Tap the big button to switch it on.";
     setConnection("online", "Online");
     $("infoMs").textContent = data.ms + " ms";
     $("infoTime").textContent = clock();
   }
 
-  function setBusy(on) {
+  // A background refresh (silent) keeps the buttons usable, so a tap
+  // during it is queued instead of hitting a disabled button.
+  function setBusy(on, silent) {
     busy = on;
-    control.classList.toggle("busy", on);
-    buttons.forEach(b => b.disabled = on);
+    const lock = on && !silent;
+    control.classList.toggle("busy", lock);
+    buttons.forEach(b => b.disabled = lock);
   }
 
+  const BUSY_TEXT = { on: "Switching on…", off: "Switching off…", toggle: "Switching…", status: "Checking the relay…" };
+  const hint = document.querySelector(".hint");
+  let queued = null;
+
   async function send(cmd, silent) {
-    if (busy) return;
-    setBusy(true);
-    if (!silent) setConnection("checking", "Sending");
+    if (busy) {
+      // A tap during a background refresh runs right after it, not lost
+      if (!silent) queued = cmd;
+      return;
+    }
+    setBusy(true, silent);
+    if (!silent) {
+      setConnection("checking", "Sending");
+      stateSub.textContent = BUSY_TEXT[cmd];
+    }
 
     try {
       const res = cmd === "status"
@@ -386,11 +432,17 @@
       control.className = "card control unknown";
       stateEl.textContent = "—";
       stateSub.textContent = "Device not reachable";
+      hint.textContent = "Tap the big button to try again.";
       setConnection("offline", "Offline");
       addLog(cmd, false, msg);
       if (!silent || cmd !== "status") showToast(msg, true);
     } finally {
       setBusy(false);
+      if (queued) {
+        const next = queued;
+        queued = null;
+        send(next);
+      }
     }
   }
 
