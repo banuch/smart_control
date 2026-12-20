@@ -73,6 +73,19 @@ const PUBLIC_DIR = path.join(__dirname, "public");
 const INDEX_HTML = fs.readFileSync(path.join(PUBLIC_DIR, "index.html"));
 const LOGIN_HTML = fs.readFileSync(path.join(PUBLIC_DIR, "login.html"));
 
+// Home-screen app files: public (the browser fetches them without the
+// login cookie) and harmless. Loaded once at start.
+const STATIC_FILES = {};
+for (const [file, type] of [
+  ["manifest.webmanifest", "application/manifest+json"],
+  ["icon-192.png", "image/png"],
+  ["icon-512.png", "image/png"],
+  ["apple-touch-icon.png", "image/png"],
+  ["favicon.png", "image/png"],
+]) {
+  STATIC_FILES["/" + file] = { type, body: fs.readFileSync(path.join(PUBLIC_DIR, file)) };
+}
+
 // -----------------------------------------
 // Device connection
 // -----------------------------------------
@@ -312,6 +325,15 @@ const server = http.createServer(async (req, res) => {
   const p = url.pathname;
 
   // Public routes
+  const file = STATIC_FILES[p];
+  if (file && req.method === "GET") {
+    res.writeHead(200, { "Content-Type": file.type, "Cache-Control": "public, max-age=86400", ...SECURITY_HEADERS });
+    return res.end(file.body);
+  }
+  if (p === "/favicon.ico") {
+    res.writeHead(301, { Location: "/favicon.png" });
+    return res.end();
+  }
   if (p === "/login" && req.method === "GET") {
     if (!APP_PASSWORD || getSession(req)) return redirect(res, "/");
     return sendHtml(res, LOGIN_HTML);
