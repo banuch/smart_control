@@ -12,6 +12,8 @@
 //   DEVICE_HOST   device IPv6 address         (default below)
 //   DEVICE_PORT   device TCP port             (default 5000)
 //   WEB_PORT      port for this web app       (default 8080)
+//   WEB_HOST      address to listen on        (default :: = all; use
+//                 127.0.0.1 behind Nginx so only the proxy can reach it)
 //   APP_USER      login user name             (default admin)
 //   APP_PASSWORD  login password; if empty, no login is asked
 //   SESSION_HOURS how long a login lasts      (default 168 = 7 days)
@@ -57,6 +59,7 @@ function loadEnvFile(file) {
 const DEVICE_HOST = process.env.DEVICE_HOST || "2401:4900:9864:A48F::2";
 const DEVICE_PORT = parseInt(process.env.DEVICE_PORT || "5000", 10);
 const WEB_PORT = parseInt(process.env.WEB_PORT || "8080", 10);
+const WEB_HOST = process.env.WEB_HOST || "::";
 const APP_USER = process.env.APP_USER || "admin";
 const APP_PASSWORD = process.env.APP_PASSWORD || "";
 const SESSION_MS = parseFloat(process.env.SESSION_HOURS || "168") * 3600 * 1000;
@@ -371,8 +374,9 @@ const server = http.createServer(async (req, res) => {
   sendJson(res, 404, { ok: false, error: "Not found" });
 });
 
-server.listen(WEB_PORT, "::", () => {
-  console.log("Relay web app on port", WEB_PORT);
+server.listen(WEB_PORT, WEB_HOST, () => {
+  console.log("Relay web app on", WEB_HOST.includes(":") ? `[${WEB_HOST}]:${WEB_PORT}` : `${WEB_HOST}:${WEB_PORT}`);
+  if (TRUST_PROXY) console.log("Trusting X-Forwarded-* headers from the proxy");
   console.log("Device:", `[${DEVICE_HOST}]:${DEVICE_PORT}`);
   console.log(APP_PASSWORD
     ? `Login page ON (user: ${APP_USER})`
