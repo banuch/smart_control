@@ -394,7 +394,17 @@
     }
   }
 
-  buttons.forEach(b => b.addEventListener("click", () => send(b.dataset.cmd)));
+  // The big button asks for the opposite of what is shown (explicit ON/OFF,
+  // never TOGGLE), so a double tap or a second tab can't flip it back.
+  // If the state is unknown it only refreshes.
+  function commandFor(b) {
+    if (b.dataset.cmd !== "toggle") return b.dataset.cmd;
+    if (control.classList.contains("on")) return "off";
+    if (control.classList.contains("off")) return "on";
+    return "status";
+  }
+
+  buttons.forEach(b => b.addEventListener("click", () => send(commandFor(b))));
 
   // Keep the state fresh while the page is open (e.g. someone else switched it)
   setInterval(() => { if (!document.hidden) send("status", true); }, POLL_MS);

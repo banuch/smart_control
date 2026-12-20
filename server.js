@@ -86,6 +86,18 @@ function sendToDevice(command) {
   return job;
 }
 
+// Toggle = read the state, then send an explicit ON or OFF.
+// The device never gets a TOGGLE, so a repeated or retried request
+// can't flip the relay back again. Runs as one job in the queue.
+function toggleOnDevice() {
+  const job = queue.then(async () => {
+    const current = parseReply(await talkToDevice("STATUS"));
+    return talkToDevice(current.relay === "on" ? "OFF" : "ON");
+  });
+  queue = job.catch(() => {});
+  return job;
+}
+
 function talkToDevice(command) {
   return new Promise((resolve, reject) => {
     let reply = "";
@@ -285,7 +297,7 @@ async function handleRelay(res, action) {
   const started = Date.now();
 
   try {
-    const reply = await sendToDevice(command);
+    const reply = action === "toggle" ? await toggleOnDevice() : await sendToDevice(command);
     const state = parseReply(reply);
     console.log(new Date().toISOString(), command, "->", reply);
     sendJson(res, 200, { ok: true, ...state, ms: Date.now() - started });
